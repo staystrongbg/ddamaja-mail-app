@@ -9,8 +9,8 @@ import { Suspense } from 'react';
 import './globals.css';
 
 export const metadata: Metadata = {
-  title: 'Next.js App Starter Kit',
-  description: 'Next.js App Starter Kit',
+  title: 'Ddamaja Mail',
+  description: 'Ddamaja Mail',
 };
 
 export default function RootLayout({
