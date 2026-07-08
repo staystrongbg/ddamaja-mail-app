@@ -1,7 +1,7 @@
 'use client';
 
-import { usePasswordVisibility } from '@/app/hooks/use-password-visibility';
-import { useRedirect } from '@/app/hooks/use-redirect';
+import { usePasswordVisibility } from '@/hooks/shared/use-password-visibility';
+import { useRedirect } from '@/hooks/shared/use-redirect';
 import { authClient } from '@/lib/auth-client';
 import { signInSchema } from '@/lib/validations';
 import { zodResolver } from '@hookform/resolvers/zod';

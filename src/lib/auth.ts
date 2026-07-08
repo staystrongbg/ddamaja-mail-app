@@ -9,8 +9,8 @@ import {
   googleClientId,
   googleClientSecret,
 } from './constants';
+import { sendMail } from './mail';
 import { prisma } from './prisma';
-import { sendMail } from './send-email';
 
 export const auth = betterAuth({
   database: prismaAdapter(prisma, {
