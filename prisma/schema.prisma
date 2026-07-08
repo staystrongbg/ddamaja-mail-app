@@ -17,6 +17,9 @@ model User {
   updatedAt     DateTime  @updatedAt
   sessions      Session[]
   accounts      Account[]
+  emails        Email[]
+  folders       Folder[]
+  labels        Label[]
 
   @@map("user")
 }
@@ -71,4 +74,136 @@ model Verification {
 
   @@index([identifier])
   @@map("verification")
+}
+
+enum RecipientType {
+  TO
+  CC
+  BCC
+
+  @@map("recipient_type")
+}
+
+model Email {
+  id          String    @id @default(cuid())
+  subject     String    @default("")
+  bodyHtml    String    @default("")
+  bodyText    String    @default("")
+  fromAddress String
+  fromName    String?
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messageId   String?
+  inReplyTo   String?
+  references  String?
+  isRead      Boolean   @default(false)
+  isStarred   Boolean   @default(false)
+  isDraft     Boolean   @default(false)
+  sentAt      DateTime?
+  receivedAt  DateTime  @default(now())
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  recipients  EmailRecipient[]
+  attachments Attachment[]
+  folders     EmailFolder[]
+  labels      EmailLabel[]
+
+  @@index([userId])
+  @@index([messageId])
+  @@index([userId, isRead])
+  @@index([sentAt])
+  @@map("email")
+}
+
+model EmailRecipient {
+  id      String        @id @default(cuid())
+  emailId String
+  email   Email         @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  address String
+  name    String?
+  type    RecipientType
+
+  @@index([emailId])
+  @@index([address])
+  @@map("email_recipient")
+}
+
+enum FolderType {
+  INBOX
+  SENT
+  DRAFTS
+  STARRED
+  TRASH
+  SPAM
+  ARCHIVE
+  CUSTOM
+
+  @@map("folder_type")
+}
+
+model Folder {
+  id       String        @id @default(cuid())
+  name     String
+  type     FolderType
+  userId   String
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parentId String?
+  parent   Folder?       @relation("FolderHierarchy", fields: [parentId], references: [id])
+  children Folder[]      @relation("FolderHierarchy")
+  icon     String?
+  order    Int           @default(0)
+  emails   EmailFolder[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("folder")
+}
+
+model EmailFolder {
+  emailId  String
+  email    Email  @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  folderId String
+  folder   Folder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@id([emailId, folderId])
+  @@index([folderId])
+  @@map("email_folder")
+}
+
+model Attachment {
+  id          String @id @default(cuid())
+  emailId     String
+  email       Email  @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  filename    String
+  contentType String
+  size        Int
+  storagePath String
+  contentId   String?
+  isInline    Boolean @default(false)
+
+  @@index([emailId])
+  @@map("attachment")
+}
+
+model Label {
+  id     String       @id @default(cuid())
+  name   String
+  color  String?      @default("#3b82f6")
+  userId String
+  user   User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  emails EmailLabel[]
+
+  @@unique([userId, name])
+  @@index([userId])
+  @@map("label")
+}
+
+model EmailLabel {
+  emailId String
+  email   Email  @relation(fields: [emailId], references: [id], onDelete: Cascade)
+  labelId String
+  label   Label  @relation(fields: [labelId], references: [id], onDelete: Cascade)
+
+  @@id([emailId, labelId])
+  @@map("email_label")
 }
