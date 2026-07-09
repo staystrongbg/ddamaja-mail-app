@@ -2,7 +2,7 @@
 
 import { useFolders } from '@/hooks/mail/use-folders';
 
-export default function Inbox() {
+export function Inbox() {
   const { data: folders } = useFolders();
 
   const inbox = folders?.find(f => f.type === 'INBOX');
