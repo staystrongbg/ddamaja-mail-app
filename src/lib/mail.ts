@@ -88,6 +88,135 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+export async function getEmails(folderSlug: string, cursor?: string, limit = 50) {
+  const session = await requireUserSession();
+  if (!session) return { items: [], nextCursor: null };
+
+  const folder = await prisma.folder.findFirst({
+    where: { userId: session.user.id, type: folderSlug.toUpperCase() as any },
+  });
+
+  if (!folder) return { items: [], nextCursor: null };
+
+  const emails = await prisma.email.findMany({
+    take: limit + 1,
+    ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
+    where: {
+      userId: session.user.id,
+      folders: { some: { folderId: folder.id } },
+    },
+    orderBy: { receivedAt: 'desc' },
+    include: {
+      recipients: true,
+      attachments: { take: 1 },
+    },
+  });
+
+  const hasMore = emails.length > limit;
+  const items = emails.slice(0, limit).map((e) => ({
+    id: e.id,
+    subject: e.subject,
+    fromName: e.fromName,
+    fromAddress: e.fromAddress,
+    bodyPreview: e.bodyText.slice(0, 120) || e.bodyHtml.replace(/<[^>]*>/g, '').slice(0, 120),
+    isRead: e.isRead,
+    isStarred: e.isStarred,
+    isDraft: e.isDraft,
+    receivedAt: e.receivedAt,
+    sentAt: e.sentAt,
+    hasAttachments: e.attachments.length > 0,
+    recipientCount: e.recipients.length,
+  }));
+
+  return {
+    items,
+    nextCursor: hasMore ? items[items.length - 1]?.id : null,
+    folderName: folder.name,
+  };
+}
+
+export async function getEmail(id: string) {
+  const session = await requireUserSession();
+  if (!session) return null;
+
+  const email = await prisma.email.findFirst({
+    where: { id, userId: session.user.id },
+    include: {
+      recipients: true,
+      attachments: true,
+      folders: { include: { folder: true } },
+      labels: { include: { label: true } },
+    },
+  });
+
+  if (!email) return null;
+
+  if (!email.isRead) {
+    await prisma.email.update({ where: { id }, data: { isRead: true } });
+  }
+
+  return {
+    id: email.id,
+    subject: email.subject,
+    bodyHtml: email.bodyHtml,
+    bodyText: email.bodyText,
+    fromName: email.fromName,
+    fromAddress: email.fromAddress,
+    isRead: true,
+    isStarred: email.isStarred,
+    isDraft: email.isDraft,
+    sentAt: email.sentAt,
+    receivedAt: email.receivedAt,
+    createdAt: email.createdAt,
+    recipients: email.recipients.map((r) => ({
+      address: r.address,
+      name: r.name,
+      type: r.type,
+    })),
+    attachments: email.attachments.map((a) => ({
+      id: a.id,
+      filename: a.filename,
+      contentType: a.contentType,
+      size: a.size,
+      isInline: a.isInline,
+    })),
+    folders: email.folders.map((ef) => ({
+      id: ef.folder.id,
+      name: ef.folder.name,
+      type: ef.folder.type,
+    })),
+  };
+}
+
+export async function updateEmailStatus(
+  ids: string[],
+  data: { isRead?: boolean; isStarred?: boolean },
+) {
+  const session = await requireUserSession();
+  if (!session) return;
+
+  await prisma.email.updateMany({
+    where: { id: { in: ids }, userId: session.user.id },
+    data,
+  });
+}
+
+export async function trashEmails(ids: string[]) {
+  const session = await requireUserSession();
+  if (!session) return;
+
+  const trashFolder = await prisma.folder.findFirst({
+    where: { userId: session.user.id, type: 'TRASH' as any },
+  });
+
+  if (!trashFolder) return;
+
+  await prisma.emailFolder.updateMany({
+    where: { emailId: { in: ids }, folder: { userId: session.user.id } },
+    data: { folderId: trashFolder.id },
+  });
+}
+
 export async function sendMail({
   email,
   sendTo,
