@@ -1,7 +1,7 @@
 import { auth } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 
-const protectedRoutes = ['/profile'];
+const protectedRoutes = ['/profile', '/mail'];
 const authRoutes = ['/sign-in', '/sign-up', '/reset-password'];
 
 export async function proxy(request: NextRequest) {
@@ -28,7 +28,9 @@ export async function proxy(request: NextRequest) {
     }
 
     if (!isAuthenticated && protectedRoutes.some(route => pathname.startsWith(route))) {
-      return NextResponse.redirect(new URL('/sign-in', request.url));
+      return NextResponse.redirect(
+        new URL(`/sign-in?redirect=${encodeURIComponent(pathname)}`, request.url),
+      );
     }
 
     return NextResponse.next();
@@ -42,5 +44,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/profile', '/sign-in', '/sign-up', '/reset-password'],
+  matcher: ['/profile', '/mail/:path*', '/sign-in', '/sign-up', '/reset-password'],
 };

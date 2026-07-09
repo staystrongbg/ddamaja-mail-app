@@ -1,7 +1,7 @@
 'use client';
 
-import { usePasswordVisibility } from '@/app/hooks/use-password-visibility';
 import { getPasswordStrength } from '@/helpers/get-pwd-strength';
+import { usePasswordVisibility } from '@/hooks/shared/use-password-visibility';
 import { authClient } from '@/lib/auth-client';
 import { signupSchema } from '@/lib/validations';
 import { zodResolver } from '@hookform/resolvers/zod';

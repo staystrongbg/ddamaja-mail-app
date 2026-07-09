@@ -1,5 +1,7 @@
 import { UserDetails } from '@/components/user/user-details';
+import { Loader2 } from 'lucide-react';
 import { Metadata } from 'next';
+import { Suspense } from 'react';
 
 export const metadata: Metadata = {
   title: 'Profile',
@@ -15,7 +17,15 @@ export default function ProfilePage() {
           <p className="mt-1 text-sm text-gray-500">Manage your account settings and preferences</p>
         </div>
         <div className="p-6">
-          <UserDetails />
+          <Suspense
+            fallback={
+              <div className="flex items-center justify-center">
+                <Loader2 className="animate-spin" />
+              </div>
+            }
+          >
+            <UserDetails />
+          </Suspense>
         </div>
       </div>
     </div>

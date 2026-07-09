@@ -1,13 +1,13 @@
 'use client';
 
-import { usePasswordVisibility } from '@/app/hooks/use-password-visibility';
-import { useToken } from '@/app/hooks/use-token';
 import { PasswordStrengthMeter } from '@/components/auth/password-strength-meter';
 import { TogglePasswordVisibility } from '@/components/auth/toggle-password-visibility';
 import { SubmitButton } from '@/components/shared/submit-button';
 import { Field, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { getPasswordStrength } from '@/helpers/get-pwd-strength';
+import { usePasswordVisibility } from '@/hooks/shared/use-password-visibility';
+import { useToken } from '@/hooks/shared/use-token';
 import { authClient } from '@/lib/auth-client';
 import { MIN_PASSWORD_STRENGTH_SCORE } from '@/lib/constants';
 import { resetPasswordSchema } from '@/lib/validations';
