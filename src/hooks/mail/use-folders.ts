@@ -1,8 +1,7 @@
 'use client';
 
-import { useQuery } from '@tanstack/react-query';
-
 import { getUserFolders } from '@/lib/mail';
+import { useQuery } from '@tanstack/react-query';
 
 export function useFolders() {
   return useQuery({

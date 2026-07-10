@@ -1,6 +1,6 @@
 'use server';
 
-import { FolderType } from '@/generated/prisma/enums';
+import { FolderType, RecipientType } from '@/generated/prisma/enums';
 import { prisma } from '@/lib/prisma';
 import { requireUserSession } from '@/lib/require-user-session';
 import { unauthorized } from 'next/navigation';
@@ -18,6 +18,9 @@ const DEFAULT_FOLDERS: { name: string; type: FolderType; icon: string; order: nu
   { name: 'Archive', type: 'ARCHIVE' as FolderType, icon: 'Archive', order: 6 },
 ];
 
+// Seeds the 7 system folders (Inbox, Sent, Drafts, etc.) for the current user.
+// Called automatically by getUserFolders() on first mail app visit.
+// No-op if folders already exist.
 export async function ensureUserFolders() {
   const session = await requireUserSession();
   if (!session) return unauthorized();
@@ -39,6 +42,9 @@ export async function ensureUserFolders() {
   });
 }
 
+// Returns all folders for the current user with unread counts.
+// Used by the sidebar to render folder names, icons, and unread badges.
+// Auto-seeds folders on first visit via ensureUserFolders().
 export async function getUserFolders() {
   const session = await requireUserSession();
   if (!session) return null;
@@ -64,6 +70,8 @@ export async function getUserFolders() {
   }));
 }
 
+// Returns a map of folder type → unread count (e.g. { INBOX: 3, SENT: 0 }).
+// Lighter than getUserFolders when only badge numbers are needed (e.g. polling).
 export async function getUnreadCounts() {
   const session = await requireUserSession();
   if (!session) return {};
@@ -88,6 +96,12 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+// Fetches paginated emails in a folder using cursor-based pagination.
+// - folderSlug: lowercased folder type ("inbox", "sent", etc.)
+// - cursor: last email ID from the previous page (optional, null for first page)
+// - limit: page size (default 50)
+// Returns { items, nextCursor, folderName }.
+// nextCursor is null when there are no more pages.
 export async function getEmails(folderSlug: string, cursor?: string, limit = 50) {
   const session = await requireUserSession();
   if (!session) return { items: [], nextCursor: null };
@@ -95,7 +109,6 @@ export async function getEmails(folderSlug: string, cursor?: string, limit = 50)
   const folder = await prisma.folder.findFirst({
     where: { userId: session.user.id, type: folderSlug.toUpperCase() as any },
   });
-
   if (!folder) return { items: [], nextCursor: null };
 
   const emails = await prisma.email.findMany({
@@ -113,7 +126,7 @@ export async function getEmails(folderSlug: string, cursor?: string, limit = 50)
   });
 
   const hasMore = emails.length > limit;
-  const items = emails.slice(0, limit).map((e) => ({
+  const items = emails.slice(0, limit).map(e => ({
     id: e.id,
     subject: e.subject,
     fromName: e.fromName,
@@ -135,6 +148,9 @@ export async function getEmails(folderSlug: string, cursor?: string, limit = 50)
   };
 }
 
+// Fetches a single email by ID with all relations (recipients, attachments, folders, labels).
+// Automatically marks the email as read when fetched.
+// Only returns the email if it belongs to the current user.
 export async function getEmail(id: string) {
   const session = await requireUserSession();
   if (!session) return null;
@@ -168,19 +184,19 @@ export async function getEmail(id: string) {
     sentAt: email.sentAt,
     receivedAt: email.receivedAt,
     createdAt: email.createdAt,
-    recipients: email.recipients.map((r) => ({
+    recipients: email.recipients.map(r => ({
       address: r.address,
       name: r.name,
       type: r.type,
     })),
-    attachments: email.attachments.map((a) => ({
+    attachments: email.attachments.map(a => ({
       id: a.id,
       filename: a.filename,
       contentType: a.contentType,
       size: a.size,
       isInline: a.isInline,
     })),
-    folders: email.folders.map((ef) => ({
+    folders: email.folders.map(ef => ({
       id: ef.folder.id,
       name: ef.folder.name,
       type: ef.folder.type,
@@ -188,6 +204,10 @@ export async function getEmail(id: string) {
   };
 }
 
+// Bulk-updates isRead/isStarred flags on multiple emails.
+// Used by toolbar actions: mark read, mark unread, toggle star.
+// Only updates emails belonging to the current user.
+// When toggling starred, also manages the STARRED folder link.
 export async function updateEmailStatus(
   ids: string[],
   data: { isRead?: boolean; isStarred?: boolean },
@@ -199,8 +219,58 @@ export async function updateEmailStatus(
     where: { id: { in: ids }, userId: session.user.id },
     data,
   });
+
+  if (data.isStarred === true) {
+    const starredFolder = await prisma.folder.findFirst({
+      where: { userId: session.user.id, type: 'STARRED' },
+    });
+    if (starredFolder) {
+      const existing = await prisma.emailFolder.findMany({
+        where: { emailId: { in: ids }, folderId: starredFolder.id },
+        select: { emailId: true },
+      });
+      const existingIds = new Set(existing.map(e => e.emailId));
+      const toCreate = ids.filter(id => !existingIds.has(id));
+      if (toCreate.length > 0) {
+        await prisma.emailFolder.createMany({
+          data: toCreate.map(emailId => ({ emailId, folderId: starredFolder.id })),
+          skipDuplicates: true,
+        });
+      }
+    }
+  }
+
+  if (data.isStarred === false) {
+    const starredFolder = await prisma.folder.findFirst({
+      where: { userId: session.user.id, type: 'STARRED' },
+    });
+    if (starredFolder) {
+      await prisma.emailFolder.deleteMany({
+        where: { emailId: { in: ids }, folderId: starredFolder.id },
+      });
+    }
+  }
 }
 
+// Moves selected emails to the Archive folder by reassigning their folder relation.
+export async function archiveEmails(ids: string[]) {
+  const session = await requireUserSession();
+  if (!session) return;
+
+  const archiveFolder = await prisma.folder.findFirst({
+    where: { userId: session.user.id, type: 'ARCHIVE' as any },
+  });
+
+  if (!archiveFolder) return;
+
+  await prisma.emailFolder.updateMany({
+    where: { emailId: { in: ids }, folder: { userId: session.user.id } },
+    data: { folderId: archiveFolder.id },
+  });
+}
+
+// Moves selected emails to the Trash folder by reassigning their folder relation.
+// Finds the current user's TRASH folder, then bulk-updates the EmailFolder join records.
 export async function trashEmails(ids: string[]) {
   const session = await requireUserSession();
   if (!session) return;
@@ -217,6 +287,204 @@ export async function trashEmails(ids: string[]) {
   });
 }
 
+// Creates and sends an email: stores in sender's Sent folder, delivers
+// to registered recipients' Inboxes, and sends via SMTP to external addresses.
+// Also creates EmailRecipient records for To/Cc/Bcc.
+export async function sendEmail(data: {
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  bodyHtml: string;
+  bodyText: string;
+}) {
+  const session = await requireUserSession();
+  if (!session) throw new Error('Unauthorized');
+
+  const sentFolder = await prisma.folder.findFirst({
+    where: { userId: session.user.id, type: 'SENT' },
+  });
+  const inboxFolder = await prisma.folder.findFirst({
+    where: { userId: session.user.id, type: 'INBOX' },
+  });
+  if (!sentFolder || !inboxFolder) throw new Error('System folders not found');
+
+  const now = new Date();
+
+  const email = await prisma.email.create({
+    data: {
+      subject: data.subject,
+      bodyHtml: data.bodyHtml,
+      bodyText: data.bodyText,
+      fromAddress: session.user.email,
+      fromName: session.user.name,
+      userId: session.user.id,
+      sentAt: now,
+      isDraft: false,
+      recipients: {
+        create: [
+          ...data.to.map(a => ({ address: a, name: null, type: 'TO' as RecipientType })),
+          ...(data.cc ?? []).map(a => ({ address: a, name: null, type: 'CC' as RecipientType })),
+          ...(data.bcc ?? []).map(a => ({ address: a, name: null, type: 'BCC' as RecipientType })),
+        ],
+      },
+      folders: {
+        create: { folderId: sentFolder.id },
+      },
+    },
+  });
+
+  const allRecipientAddresses = [...data.to, ...(data.cc ?? []), ...(data.bcc ?? [])];
+
+  const registeredUsers = await prisma.user.findMany({
+    where: { email: { in: allRecipientAddresses } },
+  });
+
+  for (const user of registeredUsers) {
+    const userInbox = await prisma.folder.findFirst({
+      where: { userId: user.id, type: 'INBOX' },
+    });
+    if (userInbox) {
+      await prisma.email.create({
+        data: {
+          subject: data.subject,
+          bodyHtml: data.bodyHtml,
+          bodyText: data.bodyText,
+          fromAddress: session.user.email,
+          fromName: session.user.name,
+          userId: user.id,
+          sentAt: now,
+          isRead: false,
+          recipients: {
+            create: [
+              ...data.to.map(a => ({ address: a, name: null, type: 'TO' as RecipientType })),
+              ...(data.cc ?? []).map(a => ({
+                address: a,
+                name: null,
+                type: 'CC' as RecipientType,
+              })),
+              ...(data.bcc ?? []).map(a => ({
+                address: a,
+                name: null,
+                type: 'BCC' as RecipientType,
+              })),
+            ],
+          },
+          folders: {
+            create: { folderId: userInbox.id },
+          },
+        },
+      });
+    }
+  }
+
+  const externalRecipients = allRecipientAddresses.filter(
+    a => !registeredUsers.some(u => u.email === a),
+  );
+  if (externalRecipients.length > 0) {
+    try {
+      await transporter.verify();
+      await transporter.sendMail({
+        from: emailFrom,
+        to: externalRecipients.join(', '),
+        subject: data.subject,
+        text: data.bodyText || undefined,
+        html: data.bodyHtml || undefined,
+      });
+    } catch (error) {
+      console.error('Failed to send external email:', error);
+    }
+  }
+
+  return { id: email.id };
+}
+
+// Saves or updates a draft email in the user's Drafts folder.
+// If id is provided, updates the existing draft; otherwise creates a new one.
+export async function saveDraft(data: {
+  id?: string;
+  to: string[];
+  cc?: string[];
+  bcc?: string[];
+  subject: string;
+  bodyHtml: string;
+  bodyText: string;
+}) {
+  const session = await requireUserSession();
+  if (!session) throw new Error('Unauthorized');
+
+  const draftsFolder = await prisma.folder.findFirst({
+    where: { userId: session.user.id, type: 'DRAFTS' },
+  });
+  if (!draftsFolder) throw new Error('Drafts folder not found');
+
+  if (data.id) {
+    await prisma.email.update({
+      where: { id: data.id, userId: session.user.id },
+      data: {
+        subject: data.subject,
+        bodyHtml: data.bodyHtml,
+        bodyText: data.bodyText,
+        fromAddress: session.user.email,
+        fromName: session.user.name,
+      },
+    });
+
+    await prisma.emailRecipient.deleteMany({ where: { emailId: data.id } });
+    await prisma.emailRecipient.createMany({
+      data: [
+        ...data.to.map(a => ({
+          emailId: data.id!,
+          address: a,
+          name: null,
+          type: 'TO' as RecipientType,
+        })),
+        ...(data.cc ?? []).map(a => ({
+          emailId: data.id!,
+          address: a,
+          name: null,
+          type: 'CC' as RecipientType,
+        })),
+        ...(data.bcc ?? []).map(a => ({
+          emailId: data.id!,
+          address: a,
+          name: null,
+          type: 'BCC' as RecipientType,
+        })),
+      ],
+    });
+
+    return { id: data.id };
+  }
+
+  const email = await prisma.email.create({
+    data: {
+      subject: data.subject,
+      bodyHtml: data.bodyHtml,
+      bodyText: data.bodyText,
+      fromAddress: session.user.email,
+      fromName: session.user.name,
+      userId: session.user.id,
+      isDraft: true,
+      recipients: {
+        create: [
+          ...data.to.map(a => ({ address: a, name: null, type: 'TO' as RecipientType })),
+          ...(data.cc ?? []).map(a => ({ address: a, name: null, type: 'CC' as RecipientType })),
+          ...(data.bcc ?? []).map(a => ({ address: a, name: null, type: 'BCC' as RecipientType })),
+        ],
+      },
+      folders: {
+        create: { folderId: draftsFolder.id },
+      },
+    },
+  });
+
+  return { id: email.id };
+}
+
+// Sends a real email via Gmail SMTP using nodemailer.
+// Used when composing to external (non-registered) recipients.
+// The from address is the app's configured Gmail address.
 export async function sendMail({
   email,
   sendTo,

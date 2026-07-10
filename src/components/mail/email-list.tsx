@@ -14,19 +14,17 @@ interface EmailListProps {
 }
 
 export function EmailList({ folderSlug, emptyMessage = 'No emails yet' }: EmailListProps) {
-  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useEmails(folderSlug);
-  const { toggleStar, toggleRead, trash } = useEmailActions();
+  const { data, isLoading, fetchNextPage, hasNextPage, isFetchingNextPage } = useEmails(folderSlug);
+  const { toggleStar, toggleRead, trash, archive } = useEmailActions();
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
-  const allEmails = data?.pages.flatMap((p) => p.items) ?? [];
-
+  const allEmails = data?.pages.flatMap(p => p.items) ?? [];
   const observerRef = useRef<IntersectionObserver | null>(null);
   const lastEmailRef = useCallback(
     (node: HTMLDivElement | null) => {
       if (isFetchingNextPage) return;
       if (observerRef.current) observerRef.current.disconnect();
-      observerRef.current = new IntersectionObserver((entries) => {
+      observerRef.current = new IntersectionObserver(entries => {
         if (entries[0].isIntersecting && hasNextPage) {
           fetchNextPage();
         }
@@ -37,7 +35,7 @@ export function EmailList({ folderSlug, emptyMessage = 'No emails yet' }: EmailL
   );
 
   const handleSelect = (id: string) => {
-    setSelectedIds((prev) => {
+    setSelectedIds(prev => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
@@ -49,7 +47,7 @@ export function EmailList({ folderSlug, emptyMessage = 'No emails yet' }: EmailL
     if (selectedIds.size === allEmails.length) {
       setSelectedIds(new Set());
     } else {
-      setSelectedIds(new Set(allEmails.map((e) => e.id)));
+      setSelectedIds(new Set(allEmails.map(e => e.id)));
     }
   };
 
@@ -60,6 +58,13 @@ export function EmailList({ folderSlug, emptyMessage = 'No emails yet' }: EmailL
   const handleTrash = () => {
     if (selectedIds.size > 0) {
       trash.mutate(Array.from(selectedIds));
+      setSelectedIds(new Set());
+    }
+  };
+
+  const handleArchive = () => {
+    if (selectedIds.size > 0) {
+      archive.mutate(Array.from(selectedIds));
       setSelectedIds(new Set());
     }
   };
@@ -95,6 +100,7 @@ export function EmailList({ folderSlug, emptyMessage = 'No emails yet' }: EmailL
         onMarkRead={handleMarkRead}
         onMarkUnread={handleMarkUnread}
         onTrash={handleTrash}
+        onArchive={handleArchive}
         allSelected={selectedIds.size === allEmails.length && allEmails.length > 0}
       />
       <div className="flex-1 overflow-y-auto">
@@ -105,10 +111,7 @@ export function EmailList({ folderSlug, emptyMessage = 'No emails yet' }: EmailL
         ) : (
           <div>
             {allEmails.map((email, index) => (
-              <div
-                key={email.id}
-                ref={index === allEmails.length - 1 ? lastEmailRef : undefined}
-              >
+              <div key={email.id} ref={index === allEmails.length - 1 ? lastEmailRef : undefined}>
                 <EmailListItem
                   {...email}
                   selected={selectedIds.has(email.id)}

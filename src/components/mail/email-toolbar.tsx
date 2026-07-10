@@ -11,6 +11,7 @@ interface EmailToolbarProps {
   onMarkRead: () => void;
   onMarkUnread: () => void;
   onTrash: () => void;
+  onArchive: () => void;
   allSelected: boolean;
 }
 
@@ -21,6 +22,7 @@ export function EmailToolbar({
   onMarkRead,
   onMarkUnread,
   onTrash,
+  onArchive,
   allSelected,
 }: EmailToolbarProps) {
   return (
@@ -59,6 +61,7 @@ export function EmailToolbar({
           variant="ghost"
           size="icon"
           className="h-8 w-8"
+          onClick={onArchive}
           disabled={selectedCount === 0}
           title="Archive"
         >

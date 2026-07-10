@@ -1,8 +1,7 @@
 'use client';
 
-import { useInfiniteQuery } from '@tanstack/react-query';
-
 import { getEmails } from '@/lib/mail';
+import { useInfiniteQuery } from '@tanstack/react-query';
 
 export function useEmails(folderSlug: string) {
   return useInfiniteQuery({
@@ -12,7 +11,7 @@ export function useEmails(folderSlug: string) {
       return result;
     },
     initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    getNextPageParam: lastPage => lastPage.nextCursor ?? undefined,
     staleTime: 15_000,
   });
 }

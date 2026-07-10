@@ -1,8 +1,7 @@
 'use client';
 
+import { archiveEmails, trashEmails, updateEmailStatus } from '@/lib/mail';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-
-import { trashEmails, updateEmailStatus } from '@/lib/mail';
 
 export function useEmailActions() {
   const queryClient = useQueryClient();
@@ -30,5 +29,12 @@ export function useEmailActions() {
     },
   });
 
-  return { toggleStar, toggleRead, trash };
+  const archive = useMutation({
+    mutationFn: (ids: string[]) => archiveEmails(ids),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['emails'] });
+    },
+  });
+
+  return { toggleStar, toggleRead, trash, archive };
 }
